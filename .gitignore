@@ -1,0 +1,64 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+.env
+*.log
+
+# Models
+models/*.pt
+models/*.onnx
+models/*.zip
+
+# Database
+*.db
+incidents.db
+
+# Test cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Snapshots
+snapshots/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Training runs and logs
+runs/
+
+# Runtime generated
+incidents.db
+snapshots/*.jpg
+
+# Model weights (too large for git)
+models/*.pt
+models/*.onnx
+
+# Roboflow dataset (too large)
+models/roboflow_v27/
+
+# Frontend build
+frontend/node_modules/
+frontend/dist/

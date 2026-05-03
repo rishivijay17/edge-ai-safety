@@ -1,0 +1,15 @@
+pipeline:
+  frame_skip: 2
+  max_fps: 30
+  confidence_threshold: 0.45
+risk:
+  weights:
+    no_helmet: 35
+    no_vest: 25
+    restricted_zone: 30
+    unsafe_posture: 40
+    fall_detected: 90
+  ema_alpha: 0.4
+  alert_threshold: 25
+classes:
+  ppe_classes: ["person", "helmet", "no-helmet", "vest", "no-vest"]

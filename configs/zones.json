@@ -1,0 +1,10 @@
+{
+  "zones": [
+    {
+      "id": "zone_a",
+      "name": "Restricted Zone A",
+      "polygon": [[800, 150], [1200, 150], [1200, 600], [800, 600]],
+      "type": "restricted"
+    }
+  ]
+}
