@@ -37,13 +37,11 @@ class PipelineRunner:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self.snapshot_dir = Path("snapshots")
         self.snapshot_dir.mkdir(exist_ok=True)
-        # Clear old snapshots for fresh session
         import shutil
         if self.snapshot_dir.exists():
             for f in self.snapshot_dir.glob("*.jpg"):
                 f.unlink()
         print("[PipelineRunner] Cleared old snapshots")
-        # cooldown so a continuous violation doesn't spam the DB every frame
         self._last_logged: dict[tuple[int, str], float] = {}
         self.cooldown_seconds = 10.0
 
@@ -51,11 +49,14 @@ class PipelineRunner:
         if self._thread is not None:
             return
         self._loop = loop
-        model_path = os.getenv("YOLO_MODEL_PATH", "models/ppe_yolov8.pt")
+        model_path = os.getenv("YOLO_MODEL_PATH", "models/best.pt")
         self.pipeline = SafetyPipeline(model_path=model_path, device="cpu")
         if isinstance(source, str) and source.isdigit():
             source = int(source)
         self.cap = cv2.VideoCapture(source)
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        self.cap.set(cv2.CAP_PROP_FPS, 15)
         if not self.cap.isOpened():
             raise RuntimeError(f"Cannot open video source: {source}")
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
@@ -76,22 +77,34 @@ class PipelineRunner:
 
     def _run_loop(self):
         assert self.pipeline is not None and self.cap is not None
+        frame_count = 0
+        last_annotated_jpeg: bytes | None = None
+
         while not self._stop_event.is_set():
             ret, frame = self.cap.read()
             if not ret:
-                # If video file ended, loop it from start
                 self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 continue
+
+            frame_count += 1
+
+            if frame_count % 2 != 0:
+                if last_annotated_jpeg is not None:
+                    with self._frame_lock:
+                        self._latest_jpeg = last_annotated_jpeg
+                continue
+
             try:
                 result = self.pipeline.process_frame(frame)
             except Exception as e:
                 print(f"[PipelineRunner] frame error: {e}")
                 continue
 
-            ok, buf = cv2.imencode(".jpg", result.annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+            ok, buf = cv2.imencode(".jpg", result.annotated_frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
             if ok:
+                last_annotated_jpeg = buf.tobytes()
                 with self._frame_lock:
-                    self._latest_jpeg = buf.tobytes()
+                    self._latest_jpeg = last_annotated_jpeg
                     self._latest_frame_count += 1
 
             for assessment in result.assessments:
@@ -140,6 +153,18 @@ class PipelineRunner:
 
     async def _persist_incident(self, assessment, ts, snap_path):
         try:
+            llm_summary = None
+            try:
+                from src.alerts.llm_summarizer import generate_summary
+                llm_summary = await generate_summary(
+                    track_id=assessment.track_id,
+                    violation_types=assessment.violation_types,
+                    risk_score=assessment.risk_score,
+                    timestamp=ts,
+                )
+            except Exception as e:
+                print(f"[PipelineRunner] LLM summary skipped: {e}")
+
             async with async_session_maker() as session:
                 incident = Incident(
                     timestamp=ts,
@@ -148,9 +173,13 @@ class PipelineRunner:
                     risk_score=assessment.risk_score,
                     confidence=1.0,
                     frame_path=snap_path,
+                    llm_summary=llm_summary,
                 )
                 session.add(incident)
                 await session.commit()
+
+            print(f"[PipelineRunner] Incident logged: {assessment.violation_types} risk={assessment.risk_score:.0f}")
+
         except Exception as e:
             print(f"[PipelineRunner] DB persist error: {e}")
 
